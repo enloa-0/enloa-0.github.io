@@ -2,7 +2,7 @@
 title: IDS/IPS 정리와 Suricata 실습
 date: 2026-11-27 21:10:00 +0900
 categories: [블로그/기술문서]
-tags: [ids, ips, suricata, network-security, rule, HSKF 3기]
+tags: [ids, ips, suricata, network-security, rule, codecure, HSKF 3기]
 ---
 
 > IDS/IPS가 무엇이고 어떻게 탐지하는지 먼저 정리하고, 대표 오픈소스 IDS인 Suricata의 동작과 Rule 구조를 살펴본다. 뒤에서는 동아리 수업에서 실제 침해사고 PCAP을 Suricata로 분석하고, 탐지 Rule을 직접 만들어 본 과정을 이어서 정리한다.
