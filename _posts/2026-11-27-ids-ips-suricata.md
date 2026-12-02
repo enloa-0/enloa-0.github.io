@@ -5,7 +5,7 @@ categories: [블로그/기술문서]
 tags: [ids, ips, suricata, network-security, rule, codecure, HSKF 3기]
 ---
 
-> IDS/IPS가 무엇이고 어떻게 탐지하는지 먼저 정리하고, 대표 오픈소스 IDS인 Suricata의 동작과 Rule 구조를 살펴본다. 뒤에서는 동아리 수업에서 실제 침해사고 PCAP을 Suricata로 분석하고, 탐지 Rule을 직접 만들어 본 과정을 이어서 정리한다.
+> IDS/IPS가 무엇이고 어떻게 탐지하는지 먼저 정리하고, 대표 오픈소스 IDS인 Suricata의 동작과 Rule 구조를 살펴본다. 뒤에서는 동아리 수업에서 다룬 실습(침해사고 PCAP을 Suricata로 분석하고 탐지 Rule을 만드는 과제)을 수업 자료 기준으로 따라가며 정리한다.
 {: .prompt-tip }
 
 ## 1. IDS/IPS가 필요한 이유
@@ -27,6 +27,32 @@ tags: [ids, ips, suricata, network-security, rule, codecure, HSKF 3기]
 | 장애 영향 | 상대적으로 낮음 | 오탐·설정 오류 시 **정상 통신까지 차단** 가능 |
 
 IPS는 막을 수 있는 대신 **탐지 정확도와 서비스 영향도를 같이 고려**해야 한다.
+
+### 배치 구조
+
+```text
+[IDS: 사본을 본다]
+  인터넷 ─── 방화벽 ─── 스위치 ─── 내부 서버
+                          │ (미러 포트 / TAP)
+                          └──▶ IDS ──▶ Alert
+
+[IPS: 길목에 선다]
+  인터넷 ─── 방화벽 ─── IPS ─── 스위치 ─── 내부 서버
+                         └─ 차단(Drop/Reject) + Alert
+```
+
+IDS는 트래픽 **복사본**을 받으므로 IDS가 멈춰도 통신은 계속된다. IPS는 트래픽이 **IPS를 통과해야만** 지나가므로, IPS가 멈추면 통신도 멈출 수 있다. 그래서 IPS는 장애 시 트래픽을 그냥 통과시키는 **Fail-open**과, 안전을 위해 막는 **Fail-closed** 중 하나를 정책으로 정한다.
+
+### 동작 원리: 패킷이 Alert가 되기까지
+
+1. **수집:** 미러 포트·TAP(IDS) 또는 Inline(IPS)으로 패킷을 받는다.
+2. **디코딩:** Ethernet → IP → TCP/UDP 순서로 헤더를 해석한다.
+3. **재조립·정규화:** 쪼개진 IP 조각과 TCP 스트림을 다시 이어 붙이고, URL 인코딩 등을 풀어 **공격자가 쪼개거나 숨긴 문자열도 원래 모양으로** 만든다.
+4. **프로토콜 분석:** HTTP, DNS, TLS 같은 응용 프로토콜의 필드(URL, 도메인, 인증서 등)를 뽑는다.
+5. **탐지:** Rule(시그니처) 또는 기준선(이상 탐지)과 비교한다.
+6. **대응·기록:** Alert를 남기고(IDS), 정책에 따라 차단한다(IPS).
+
+3번이 중요한 이유는, 공격 문자열을 여러 패킷에 나눠 보내거나 인코딩해서 **패턴 비교를 피하는 우회 기법**이 있기 때문이다.
 
 ### 탐지 방식
 
@@ -65,7 +91,7 @@ IPS는 막을 수 있는 대신 **탐지 정확도와 서비스 영향도를 같
 | **Alert 발생** | 정탐 (True Positive) | **오탐** (False Positive) |
 | **Alert 없음** | **미탐** (False Negative) | 정상 (True Negative) |
 
-IDS에서 오탐이 많으면 분석가가 Alert에 지쳐 진짜를 놓치고(Alert 피로), IPS에서 오탐은 곧 **정상 서비스 차단**이다. 반대로 미탐은 조용히 지나간다. 뒤의 실습에서 실제 미탐 사례를 직접 확인한다.
+IDS에서 오탐이 많으면 분석가가 Alert에 지쳐 진짜를 놓치고(Alert 피로), IPS에서 오탐은 곧 **정상 서비스 차단**이다. 반대로 미탐은 조용히 지나간다. 뒤의 실습 정리에서 실제 미탐 사례를 볼 수 있다.
 
 ### 장단점 정리
 
@@ -73,6 +99,13 @@ IDS에서 오탐이 많으면 분석가가 Alert에 지쳐 진짜를 놓치고(A
 |---|---|---|
 | **IDS** | 서비스에 영향 없이 도입 가능, 사후 분석용 기록 확보 | 막지는 못하고, Alert를 사람이 처리해야 한다 |
 | **IPS** | 공격을 실시간으로 자동 차단 | 오탐 시 서비스 장애, 성능 병목·단일 장애점이 될 수 있다 |
+
+### 한계와 우회
+
+- **암호화 트래픽:** HTTPS(TLS) 안의 내용은 볼 수 없다. 그래서 SNI·인증서·JA3 같은 메타데이터로 판단하거나, TLS를 중간에서 복호화하는 장비와 함께 쓴다.
+- **우회 기법:** 패킷 분할, 인코딩·대소문자 변형, 느린 속도의 공격은 단순 패턴 비교를 피해 갈 수 있다. 재조립·정규화가 이를 줄이지만 완벽하지 않다.
+- **성능:** 트래픽이 많으면 검사가 밀려 패킷을 놓칠 수 있다(IDS는 미탐, IPS는 지연·장애).
+- **Rule 관리:** 시그니처는 꾸준히 업데이트해야 하고, 환경에 맞지 않는 Rule은 오탐을 만든다. 도입 후 **튜닝**이 운영의 대부분을 차지한다.
 
 ### 어디에 쓰이나 (활용)
 
@@ -144,9 +177,12 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
 
 ---
 
-## 5. 동아리 수업 실습: Case 001 PCAP을 Suricata로 분석하기
+## 5. 동아리 수업 실습 살펴보기: Case 001 PCAP을 Suricata로 분석하기
 
-여기부터는 동아리 6주차 수업(IDS/IPS · Suricata)에서 진행한 실습이다. 5주차에 Wireshark로 직접 분석했던 침해사고 PCAP(`case001.pcap`)을 이번에는 Suricata로 다시 분석했다.
+여기부터는 동아리 6주차 수업(IDS/IPS · Suricata)에서 다룬 실습을 **수업 자료 기준으로** 정리한 것이다. 5주차에 Wireshark로 분석한 침해사고 PCAP(`case001.pcap`)을 이번에는 Suricata로 다시 분석하는 과제다.
+
+> 📌 아래 명령어 결과와 수치는 **수업 자료에 제시된 값**이다.
+{: .prompt-warning }
 
 ```text
 5주차 수동 분석 (Wireshark)
@@ -156,7 +192,7 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
   트래픽 입력 → Rule/분석 엔진으로 검사 → Alert 생성 → 분석가가 우선순위 판단
 ```
 
-이번 실습은 저장된 PCAP을 분석하는 것이라 Suricata를 IDS(탐지) 용도로만 썼다.
+이 실습은 저장된 PCAP을 분석하므로 Suricata를 IDS(탐지) 용도로만 쓴다.
 
 ### 5-1. 5주차 분석 결과 (이번 실습의 정답지)
 
@@ -172,7 +208,7 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
 
 ### 5-2. 환경 준비
 
-Windows의 WSL(Ubuntu)에서 PPA로 Suricata를 설치하고 Rule을 갱신했다.
+실습 환경은 Windows의 WSL(Ubuntu)이고, PPA로 Suricata를 설치한 뒤 Rule을 갱신한다.
 
 ```bash
 sudo add-apt-repository -y ppa:oisf/suricata-stable
@@ -196,7 +232,7 @@ sudo suricata -r case001.pcap -c /etc/suricata/suricata.yaml -l ~/week6/logs/def
 
 마지막에 `read 1 file, 411797 packets`가 나오면 PCAP을 끝까지 읽은 것이다. `Signal Received. Stopping engine.`은 에러가 아니라, 파일을 다 읽고 정상 종료했다는 뜻이다.
 
-### 5-4. 미션 1: 5주차 증거가 실제로 잡혔을까?
+### 5-4. 미션 1: 5주차 증거가 실제로 잡힐까?
 
 **① Alert는 총 몇 건?**
 
@@ -212,7 +248,7 @@ jq -c 'select(.event_type=="alert")' ./logs/default/eve.json | wc -l
 jq -r 'select(.event_type=="alert") | .alert.signature' ./logs/default/eve.json | sort | uniq -c | sort -nr
 ```
 
-→ 가장 많은 것은 `ET INFO RDP - Response To External Host` (**200건**). 그다음으로 `ET REMOTE_ACCESS MS Remote Desktop Administrator Login Request`가 198건으로 나왔다. RDP 관련 Rule은 이미 꽤 많이 걸린 셈이다.
+→ 가장 많은 것은 `ET INFO RDP - Response To External Host` (**200건**). 그다음은 `ET REMOTE_ACCESS MS Remote Desktop Administrator Login Request` 198건이다. 기본 Rule만으로도 외부 RDP 접속은 꽤 많이 잡힌다는 뜻이다.
 
 **③ 공격자 IP 194.61.24.102 관련 Event**
 
@@ -220,7 +256,7 @@ jq -r 'select(.event_type=="alert") | .alert.signature' ./logs/default/eve.json 
 jq -c 'select(.src_ip=="194.61.24.102" or .dest_ip=="194.61.24.102")' ./logs/default/eve.json | wc -l
 ```
 
-→ **59,243건.** 외부 공격자와의 RDP 통신이 대량으로 기록돼 있었다. (Alert만이 아니라 flow, rdp 등 모든 Event를 센 값이다.)
+→ **59,243건.** 외부 공격자와의 RDP 통신이 대량으로 기록된다. (Alert만이 아니라 flow, rdp 등 모든 Event를 센 값이다.)
 
 **④ C2 주소 203.78.103.109 관련 Event**
 
@@ -236,14 +272,11 @@ jq -c 'select(.src_ip=="203.78.103.109" or .dest_ip=="203.78.103.109")' ./logs/d
 grep '"dest_port":80' ./logs/default/eve.json | grep -i "coreupdater.exe"
 ```
 
-→ HTTP Event가 확인됐다. 수업 자료의 화면 기준으로는 `GET /coreupdater.exe` 요청에 서버가 `200`으로 응답한 흔적이다. 단, **다운로드 요청과 응답까지만 알 수 있고 실행 여부는 5주차 호스트 증거로 판단**해야 한다.
+→ HTTP Event가 남는다. 수업 자료 기준으로 `GET /coreupdater.exe` 요청에 서버가 `200`으로 응답한 흔적이다. 단, **다운로드 요청과 응답까지만 알 수 있고 실행 여부는 5주차 호스트 증거로 판단**해야 한다.
 
-> ✏️ 실행 결과 화면(캡처)은 **추후 보완 예정**입니다.
-{: .prompt-info }
+### 5-5. 미션 1-a: DC01 → Desktop RDP는 잡힐까?
 
-### 5-5. 미션 1-a: DC01 → Desktop RDP는 잡혔을까?
-
-5주차에서 확인한 내부 이동(DC01 `10.42.85.10` → Desktop `10.42.85.115`)을 단계별로 좁혀 봤다.
+5주차에서 확인한 내부 이동(DC01 `10.42.85.10` → Desktop `10.42.85.115`)을 단계별로 좁혀 본다.
 
 **1단계 - 둘 사이에 통신이 있나?**
 
@@ -251,7 +284,7 @@ grep '"dest_port":80' ./logs/default/eve.json | grep -i "coreupdater.exe"
 jq 'select(.src_ip=="10.42.85.10" and .dest_ip=="10.42.85.115")' ./logs/default/eve.json
 ```
 
-→ 있다. 다만 RDP가 아닌 krb5, dns 같은 통신도 섞여 있어서 포트로 좁혔다.
+→ 있다. 다만 RDP가 아닌 krb5, dns 같은 통신도 섞여 있어서 포트로 좁힌다.
 
 **2단계 - 3389(RDP) 통신인가?**
 
@@ -292,7 +325,7 @@ Traffic 존재 → 패킷/프로토콜 분석 → 현재 Rule과 일치?
 
 ## 6. 수업 과제: Suricata Rule로 내부 RDP 통신 탐지하기
 
-### 6-1. 작성한 Rule
+### 6-1. 과제 Rule
 
 ```text
 alert tcp 10.42.85.10 any -> 10.42.85.115 3389 (msg:"RDP Connection DC01 -> Desktop"; sid:1000001; rev:1;)
@@ -339,10 +372,10 @@ cat logs/fast.log
 
 ### 6-3. 결과 분석
 
-- SID 1000001번 Rule이 정상적으로 동작했다.
+- SID 1000001번 Rule이 정상적으로 동작한다.
 - 출발지는 `10.42.85.10`(DC01), 목적지는 `10.42.85.115`(Desktop), 목적지 포트는 `3389/TCP`(RDP)로 Rule 조건과 일치한다.
-- 출발지 포트 `62514`는 클라이언트가 접속할 때 임시로 쓰는 포트(Ephemeral Port)라서, Rule에서 `any`로 둔 게 맞았다.
-- 기본 Rule로는 0건이던 DC01 → Desktop RDP 통신이, 직접 만든 Rule로 **Alert로 잡혔다.**
+- 출발지 포트 `62514`는 클라이언트가 접속할 때 임시로 쓰는 포트(Ephemeral Port)라서, Rule에서 `any`로 두는 것이 맞다.
+- 기본 Rule로는 0건이던 DC01 → Desktop RDP 통신이, 직접 만든 Rule로 **Alert로 잡힌다.**
 
 ### 6-4. 한계와 개선 방향
 
@@ -354,31 +387,24 @@ cat logs/fast.log
 - 짧은 시간 안에 여러 내부 호스트로 3389 접속이 퍼지는 행위(횟수/시간 임계값)
 - `flags:S`처럼 연결 시작 패킷만 보게 해서 Alert 중복을 줄이기 (수업 중 경고 메시지에서 언급된 옵션)
 
-예를 들면 이런 형태다. (아직 실행해 보지 않은 초안)
+예를 들면 이런 형태로 넓힐 수 있다. (개념을 보여 주기 위한 예시 Rule)
 
 ```text
 # 연결 시작(SYN)만 보고, 같은 출발지 기준 60초에 한 번만 Alert
 alert tcp 10.42.85.0/24 any -> 10.42.85.0/24 3389 (msg:"Internal RDP connection attempt"; flow:to_server; flags:S; threshold:type limit, track by_src, count 1, seconds 60; sid:1000002; rev:1;)
 ```
 
-> ✏️ 개선한 Rule의 실제 적용 결과와 Alert 건수(`wc -l logs/fast.log`) 비교는 **추후 보완 예정**입니다.
-{: .prompt-info }
-
 ## 7. 정리
 
-1. IDS는 **탐지**, IPS는 **탐지 + 차단**이다. 차단은 서비스 영향이 있어 신중해야 한다. 탐지 방식(시그니처/이상)과 위치(NIDS/HIDS)는 서로 보완 관계다.
-2. Suricata의 `eve.json`에는 Alert 말고도 flow/http/dns/rdp 등 **관찰된 Event**가 남는다. 분석은 보통 fast.log로 훑고 eve.json으로 파고든다.
-3. **트래픽이 있다고 Alert가 있는 건 아니다.** 알고 있는 공격이라도 맞는 Rule이 없으면 조용하다.
-4. Alert는 Incident가 아니다. Alert → 원본 PCAP → 호스트 증거 순으로 검증해야 한다.
-5. 그래서 기존 Rule에만 기대지 않고, **분석으로 얻은 Context를 Rule로 바꾸는 연습**이 필요하다.
-
-## 내 생각
-
-> ✏️ 실습을 마치고 느낀 점과 다음에 해 보고 싶은 것은 **추후 보완 예정**입니다.
-{: .prompt-info }
+1. IDS는 **탐지**, IPS는 **탐지 + 차단**이다. IDS는 사본을 보고, IPS는 길목에 서기 때문에 차단은 서비스 영향까지 고려해야 한다.
+2. 탐지 방식(시그니처/이상)과 위치(NIDS/HIDS)는 서로 보완 관계다. 암호화·우회 기법·성능 같은 한계가 있어 **Rule 튜닝**이 운영의 핵심이다.
+3. Suricata의 `eve.json`에는 Alert 말고도 flow/http/dns/rdp 등 **관찰된 Event**가 남는다. 분석은 보통 fast.log로 훑고 eve.json으로 파고든다.
+4. **트래픽이 있다고 Alert가 있는 건 아니다.** 알고 있는 공격이라도 맞는 Rule이 없으면 조용하다.
+5. Alert는 Incident가 아니다. Alert → 원본 PCAP → 호스트 증거 순으로 검증해야 한다.
+6. 그래서 기존 Rule에만 기대지 않고, **분석으로 얻은 Context를 Rule로 바꾸는 연습**이 필요하다.
 
 ## 참고 자료
 
 - CodeCure 6주차 수업 자료 (네트워크 침해 탐지, IDS/IPS · Suricata)
-- Suricata 공식 문서 (Rules, EVE JSON)
+- Suricata 공식 문서 (Rules, EVE JSON, Packet Pipeline, Stream Reassembly)
 - NIST SP 800-94 (Guide to Intrusion Detection and Prevention Systems)
