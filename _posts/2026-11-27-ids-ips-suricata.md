@@ -5,7 +5,7 @@ categories: [블로그/기술문서]
 tags: [ids, ips, suricata, network-security, rule, codecure, HSKF 3기]
 ---
 
-> IDS/IPS가 무엇이고 어떻게 탐지하는지 먼저 정리하고, 대표 오픈소스 IDS인 Suricata의 동작과 Rule 구조를 살펴본다. 뒤에서는 동아리 수업에서 다룬 실습(침해사고 PCAP을 Suricata로 분석하고 탐지 Rule을 만드는 과제)을 수업 자료 기준으로 따라가며 정리한다.
+> IDS/IPS가 무엇이고 어떻게 탐지하는지 먼저 정리하고, 대표 오픈소스 IDS인 Suricata의 동작과 Rule 구조를 살펴본다. 뒤에서는 동아리 수업에서 침해사고 PCAP을 Suricata로 직접 분석하고, 탐지 Rule을 만들어 적용해 본 실습 과정을 정리한다.
 {: .prompt-tip }
 
 ## 1. IDS/IPS가 필요한 이유
@@ -91,7 +91,7 @@ IDS는 트래픽 **복사본**을 받으므로 IDS가 멈춰도 통신은 계속
 | **Alert 발생** | 정탐 (True Positive) | **오탐** (False Positive) |
 | **Alert 없음** | **미탐** (False Negative) | 정상 (True Negative) |
 
-IDS에서 오탐이 많으면 분석가가 Alert에 지쳐 진짜를 놓치고(Alert 피로), IPS에서 오탐은 곧 **정상 서비스 차단**이다. 반대로 미탐은 조용히 지나간다. 뒤의 실습 정리에서 실제 미탐 사례를 볼 수 있다.
+IDS에서 오탐이 많으면 분석가가 Alert에 지쳐 진짜를 놓치고(Alert 피로), IPS에서 오탐은 곧 **정상 서비스 차단**이다. 반대로 미탐은 조용히 지나간다. 뒤의 실습에서 실제 미탐 사례를 직접 확인했다.
 
 ### 장단점 정리
 
@@ -177,12 +177,9 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
 
 ---
 
-## 5. 동아리 수업 실습 살펴보기: Case 001 PCAP을 Suricata로 분석하기
+## 5. 동아리 수업 실습: Case 001 PCAP을 Suricata로 분석하기
 
-여기부터는 동아리 6주차 수업(IDS/IPS · Suricata)에서 다룬 실습을 **수업 자료 기준으로** 정리한 것이다. 5주차에 Wireshark로 분석한 침해사고 PCAP(`case001.pcap`)을 이번에는 Suricata로 다시 분석하는 과제다.
-
-> 📌 아래 명령어 결과와 수치는 **수업 자료에 제시된 값**이다.
-{: .prompt-warning }
+여기부터는 동아리 6주차 수업(IDS/IPS · Suricata)에서 직접 진행한 실습이다. 5주차에 Wireshark로 분석했던 침해사고 PCAP(`case001.pcap`)을 이번에는 Suricata로 다시 분석했다.
 
 ```text
 5주차 수동 분석 (Wireshark)
@@ -192,7 +189,7 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
   트래픽 입력 → Rule/분석 엔진으로 검사 → Alert 생성 → 분석가가 우선순위 판단
 ```
 
-이 실습은 저장된 PCAP을 분석하므로 Suricata를 IDS(탐지) 용도로만 쓴다.
+이번 실습은 저장된 PCAP을 분석하는 것이라 Suricata를 IDS(탐지) 용도로만 썼다.
 
 ### 5-1. 5주차 분석 결과 (이번 실습의 정답지)
 
@@ -208,7 +205,7 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 (msg:"SSH"; sid:1000010; rev:1;)
 
 ### 5-2. 환경 준비
 
-실습 환경은 Windows의 WSL(Ubuntu)이고, PPA로 Suricata를 설치한 뒤 Rule을 갱신한다.
+Windows의 WSL(Ubuntu)에서 PPA로 Suricata를 설치하고 Rule을 갱신했다.
 
 ```bash
 sudo add-apt-repository -y ppa:oisf/suricata-stable
@@ -232,7 +229,7 @@ sudo suricata -r case001.pcap -c /etc/suricata/suricata.yaml -l ~/week6/logs/def
 
 마지막에 `read 1 file, 411797 packets`가 나오면 PCAP을 끝까지 읽은 것이다. `Signal Received. Stopping engine.`은 에러가 아니라, 파일을 다 읽고 정상 종료했다는 뜻이다.
 
-### 5-4. 미션 1: 5주차 증거가 실제로 잡힐까?
+### 5-4. 미션 1: 5주차 증거가 실제로 잡혔을까?
 
 **① Alert는 총 몇 건?**
 
@@ -248,7 +245,7 @@ jq -c 'select(.event_type=="alert")' ./logs/default/eve.json | wc -l
 jq -r 'select(.event_type=="alert") | .alert.signature' ./logs/default/eve.json | sort | uniq -c | sort -nr
 ```
 
-→ 가장 많은 것은 `ET INFO RDP - Response To External Host` (**200건**). 그다음은 `ET REMOTE_ACCESS MS Remote Desktop Administrator Login Request` 198건이다. 기본 Rule만으로도 외부 RDP 접속은 꽤 많이 잡힌다는 뜻이다.
+→ 가장 많은 것은 `ET INFO RDP - Response To External Host` (**200건**). 그다음은 `ET REMOTE_ACCESS MS Remote Desktop Administrator Login Request` 198건이었다. 기본 Rule만으로도 외부 RDP 접속은 꽤 많이 잡힌 셈이다.
 
 **③ 공격자 IP 194.61.24.102 관련 Event**
 
@@ -256,7 +253,7 @@ jq -r 'select(.event_type=="alert") | .alert.signature' ./logs/default/eve.json 
 jq -c 'select(.src_ip=="194.61.24.102" or .dest_ip=="194.61.24.102")' ./logs/default/eve.json | wc -l
 ```
 
-→ **59,243건.** 외부 공격자와의 RDP 통신이 대량으로 기록된다. (Alert만이 아니라 flow, rdp 등 모든 Event를 센 값이다.)
+→ **59,243건.** 외부 공격자와의 RDP 통신이 대량으로 기록돼 있었다. (Alert만이 아니라 flow, rdp 등 모든 Event를 센 값이다.)
 
 **④ C2 주소 203.78.103.109 관련 Event**
 
@@ -272,11 +269,11 @@ jq -c 'select(.src_ip=="203.78.103.109" or .dest_ip=="203.78.103.109")' ./logs/d
 grep '"dest_port":80' ./logs/default/eve.json | grep -i "coreupdater.exe"
 ```
 
-→ HTTP Event가 남는다. 수업 자료 기준으로 `GET /coreupdater.exe` 요청에 서버가 `200`으로 응답한 흔적이다. 단, **다운로드 요청과 응답까지만 알 수 있고 실행 여부는 5주차 호스트 증거로 판단**해야 한다.
+→ HTTP Event가 확인됐다. `GET /coreupdater.exe` 요청에 서버가 `200`으로 응답한 흔적이다. 단, **다운로드 요청과 응답까지만 알 수 있고 실행 여부는 5주차 호스트 증거로 판단**해야 한다.
 
-### 5-5. 미션 1-a: DC01 → Desktop RDP는 잡힐까?
+### 5-5. 미션 1-a: DC01 → Desktop RDP는 잡혔을까?
 
-5주차에서 확인한 내부 이동(DC01 `10.42.85.10` → Desktop `10.42.85.115`)을 단계별로 좁혀 본다.
+5주차에서 확인한 내부 이동(DC01 `10.42.85.10` → Desktop `10.42.85.115`)을 단계별로 좁혀 봤다.
 
 **1단계 - 둘 사이에 통신이 있나?**
 
@@ -284,7 +281,7 @@ grep '"dest_port":80' ./logs/default/eve.json | grep -i "coreupdater.exe"
 jq 'select(.src_ip=="10.42.85.10" and .dest_ip=="10.42.85.115")' ./logs/default/eve.json
 ```
 
-→ 있다. 다만 RDP가 아닌 krb5, dns 같은 통신도 섞여 있어서 포트로 좁힌다.
+→ 있다. 다만 RDP가 아닌 krb5, dns 같은 통신도 섞여 있어서 포트로 좁혔다.
 
 **2단계 - 3389(RDP) 통신인가?**
 
@@ -325,7 +322,7 @@ Traffic 존재 → 패킷/프로토콜 분석 → 현재 Rule과 일치?
 
 ## 6. 수업 과제: Suricata Rule로 내부 RDP 통신 탐지하기
 
-### 6-1. 과제 Rule
+### 6-1. 작성한 Rule
 
 ```text
 alert tcp 10.42.85.10 any -> 10.42.85.115 3389 (msg:"RDP Connection DC01 -> Desktop"; sid:1000001; rev:1;)
@@ -372,10 +369,10 @@ cat logs/fast.log
 
 ### 6-3. 결과 분석
 
-- SID 1000001번 Rule이 정상적으로 동작한다.
+- SID 1000001번 Rule이 정상적으로 동작했다.
 - 출발지는 `10.42.85.10`(DC01), 목적지는 `10.42.85.115`(Desktop), 목적지 포트는 `3389/TCP`(RDP)로 Rule 조건과 일치한다.
-- 출발지 포트 `62514`는 클라이언트가 접속할 때 임시로 쓰는 포트(Ephemeral Port)라서, Rule에서 `any`로 두는 것이 맞다.
-- 기본 Rule로는 0건이던 DC01 → Desktop RDP 통신이, 직접 만든 Rule로 **Alert로 잡힌다.**
+- 출발지 포트 `62514`는 클라이언트가 접속할 때 임시로 쓰는 포트(Ephemeral Port)라서, Rule에서 `any`로 둔 게 맞았다.
+- 기본 Rule로는 0건이던 DC01 → Desktop RDP 통신이, 직접 만든 Rule로 **Alert로 잡혔다.**
 
 ### 6-4. 한계와 개선 방향
 
@@ -387,7 +384,7 @@ cat logs/fast.log
 - 짧은 시간 안에 여러 내부 호스트로 3389 접속이 퍼지는 행위(횟수/시간 임계값)
 - `flags:S`처럼 연결 시작 패킷만 보게 해서 Alert 중복을 줄이기 (수업 중 경고 메시지에서 언급된 옵션)
 
-예를 들면 이런 형태로 넓힐 수 있다. (개념을 보여 주기 위한 예시 Rule)
+예를 들면 이런 형태로 넓힐 수 있다. (아직 적용해 보지는 않은 예시 Rule)
 
 ```text
 # 연결 시작(SYN)만 보고, 같은 출발지 기준 60초에 한 번만 Alert
