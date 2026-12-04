@@ -1,5 +1,5 @@
 ---
-title: "[활동 정리] CTF/Wargame - 동아리 워게임 실습 기록"
+title: "[활동 정리] CTF/Wargame"
 date: 2026-12-04 16:05:00 +0900
 categories: [CTF/Wargame]
 tags: [활동정리, wargame, HSKF 3기]

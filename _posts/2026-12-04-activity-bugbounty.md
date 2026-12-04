@@ -1,5 +1,5 @@
 ---
-title: "[활동 정리] Bug Bounty - 아직 제보는 없지만, 준비하고 있는 것들"
+title: "[활동 정리] Bug Bounty"
 date: 2026-12-04 16:10:00 +0900
 categories: [Bug Bounty]
 tags: [활동정리, HSKF 3기]
