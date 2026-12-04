@@ -1,5 +1,5 @@
 ---
-title: "[진행중] Black Hat USA 2026 기조연설 리뷰: 공격이 싸지면 방어는 어떻게 바뀌나"
+title: "[진행중] Black Hat USA 2026 기조연설 리뷰"
 date: 2026-12-04 18:00:00 +0900
 categories: [논문/컨퍼런스]
 tags: [conference, blackhat, AI security, HSKF 3기]
